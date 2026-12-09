@@ -1,8 +1,8 @@
-# Public CI shell. No source of this project lives here: the workspace is filled
+OK   concurrency-tag OK   run-name-tag OK   input-tag # Public CI shell. No source of this project lives here: the workspace is filled
 # by checking out the private repository below with a read-only deploy key.
 name: ci
 
-run-name: verify ${{ inputs.ref }} ${{ inputs.mode }} ${{ inputs.platform }}
+run-name: verify ${{ inputs.ref }} ${{ inputs.mode }} ${{ inputs.platform }} ${{ inputs.tag }}
 
 on:
   workflow_dispatch:
@@ -31,9 +31,12 @@ on:
         type: choice
         options: [both, windows, linux]
         default: both
+      tag:
+        description: Optional label to separate deliberate re-runs
+        type: string
 
 concurrency:
-  group: ci-${{ inputs.ref }}-${{ inputs.mode }}
+  group: ci-${{ inputs.ref }}-${{ inputs.mode }}-${{ inputs.tag }}
   cancel-in-progress: true
 
 permissions:
