@@ -1,4 +1,4 @@
-OK   concurrency-tag OK   run-name-tag OK   input-tag # Public CI shell. No source of this project lives here: the workspace is filled
+# Public CI shell. No source of this project lives here: the workspace is filled
 # by checking out the private repository below with a read-only deploy key.
 name: ci
 
