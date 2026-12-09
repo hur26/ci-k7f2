@@ -2,6 +2,8 @@
 # by checking out the private repository below with a read-only deploy key.
 name: ci
 
+run-name: verify ${{ inputs.ref }} ${{ inputs.mode }} ${{ inputs.platform }}
+
 on:
   workflow_dispatch:
     inputs:
