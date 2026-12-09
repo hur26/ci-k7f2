@@ -1,0 +1,112 @@
+# Public CI shell. No source of this project lives here: the workspace is filled
+# by checking out the private repository below with a read-only deploy key.
+name: ci
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Private ref (branch/tag/sha) to verify
+        required: true
+        default: dev
+        type: string
+      mode:
+        description: Verification scope
+        type: choice
+        options: [Product, Affected, Specialist, Focused, Full]
+        default: Product
+      suites:
+        description: Optional comma-separated explicit/supplemental suite IDs
+        type: string
+      groups:
+        description: Optional comma-separated specialist groups
+        type: string
+      base:
+        description: Optional comparison commit for Affected
+        type: string
+      platform:
+        description: Runner matrix
+        type: choice
+        options: [both, windows, linux]
+        default: both
+
+concurrency:
+  group: ci-${{ inputs.ref }}-${{ inputs.mode }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ inputs.platform == 'windows' && fromJSON('["windows-2025"]') || inputs.platform == 'linux' && fromJSON('["ubuntu-24.04"]') || fromJSON('["windows-2025","ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    env:
+      DOTNET_CLI_UI_LANGUAGE: en-US
+      PY_PYTHON: '3.14'
+      PY_PYTHON3: '3.14'
+      DOTNET_MULTILEVEL_LOOKUP: '0'
+    steps:
+      - name: Checkout private sources
+        uses: actions/checkout@v4
+        with:
+          repository: hur26/My-CitySkyline
+          ref: ${{ inputs.ref }}
+          ssh-key: ${{ secrets.SRC_DEPLOY_KEY }}
+          fetch-depth: 0
+
+      - name: Pin the verified commit
+        shell: pwsh
+        run: |
+          $sha = (git rev-parse HEAD).Trim()
+          "SRC_SHA=$sha" >> $env:GITHUB_ENV
+          Write-Output "verifying $sha"
+
+      - name: Setup measured Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.0'
+
+      - name: Explain scope before installing build tools
+        id: plan
+        shell: pwsh
+        run: |
+          ./scripts/verify.ps1 -CiEventPath $env:GITHUB_EVENT_PATH -Event workflow_dispatch -Head $env:SRC_SHA -PlanOnly -OutputPath TestResults/ci-plan.json
+
+      - name: Isolate the SDK used by temporary consumer projects
+        if: steps.plan.outputs.needs_dotnet == 'true'
+        shell: pwsh
+        run: |
+          $sdkRoot = Join-Path $env:RUNNER_TEMP 'mycity-dotnet'
+          "DOTNET_INSTALL_DIR=$sdkRoot" >> $env:GITHUB_ENV
+          "DOTNET_ROOT=$sdkRoot" >> $env:GITHUB_ENV
+
+      - name: Setup pinned .NET SDK
+        if: steps.plan.outputs.needs_dotnet == 'true'
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 6.0.428
+
+      - name: Execute the same local verification entry
+        if: steps.plan.outputs.has_applicable == 'true'
+        shell: pwsh
+        run: |
+          ./scripts/verify.ps1 -CiEventPath $env:GITHUB_EVENT_PATH -Event workflow_dispatch -Head $env:SRC_SHA
+
+      - name: Record platform scope
+        if: steps.plan.outputs.has_applicable != 'true'
+        shell: pwsh
+        run: Write-Output 'NOT_APPLICABLE_PLATFORM; plan retained, no test pass claimed on this target.'
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.os }}
+          path: TestResults/
+          retention-days: 1
+          if-no-files-found: ignore
